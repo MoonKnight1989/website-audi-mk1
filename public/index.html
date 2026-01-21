@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Website Audit Tool | Free SEO & Content Analysis</title>
+  <meta name="description" content="Get a free instant audit of your website's SEO, content quality, and accessibility. Discover how to improve your site's performance.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #FFF2F9;
+      color: #1E1A2B;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 700px;
+      text-align: center;
+    }
+
+    .logo {
+      font-size: 2rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      color: #1E1A2B;
+    }
+
+    .tagline {
+      font-size: 1.1rem;
+      color: #4A4458;
+      margin-bottom: 2.5rem;
+      line-height: 1.5;
+    }
+
+    .input-group {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 1rem;
+    }
+
+    .url-input {
+      flex: 1;
+      padding: 16px 20px;
+      font-size: 1rem;
+      border: 2px solid #E8D5E0;
+      border-radius: 12px;
+      background: white;
+      color: #1E1A2B;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .url-input:focus {
+      border-color: #1E1A2B;
+      box-shadow: 0 0 0 3px rgba(30, 26, 43, 0.1);
+    }
+
+    .url-input::placeholder {
+      color: #9A8F9E;
+    }
+
+    .audit-btn {
+      padding: 16px 32px;
+      font-size: 1rem;
+      font-weight: 600;
+      background: #1E1A2B;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .audit-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(30, 26, 43, 0.3);
+    }
+
+    .audit-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .error-message {
+      color: #D32F2F;
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+      display: none;
+    }
+
+    .error-message.show {
+      display: block;
+    }
+
+    /* Loading State */
+    .loading {
+      display: none;
+      margin-top: 3rem;
+    }
+
+    .loading.show {
+      display: block;
+    }
+
+    .spinner {
+      width: 50px;
+      height: 50px;
+      border: 4px solid #E8D5E0;
+      border-top-color: #1E1A2B;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin: 0 auto 1rem;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .loading-text {
+      color: #4A4458;
+      font-size: 0.95rem;
+    }
+
+    /* Results */
+    .results {
+      display: none;
+      margin-top: 2.5rem;
+      animation: fadeIn 0.5s ease;
+    }
+
+    .results.show {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .score-circle {
+      width: 180px;
+      height: 180px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 8px 32px rgba(30, 26, 43, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1.5rem;
+      position: relative;
+    }
+
+    .score-circle::before {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+      background: conic-gradient(
+        var(--score-color) calc(var(--score) * 3.6deg),
+        #E8D5E0 0deg
+      );
+      z-index: -1;
+    }
+
+    .score-number {
+      font-size: 3.5rem;
+      font-weight: 700;
+      color: #1E1A2B;
+      line-height: 1;
+    }
+
+    .score-grade {
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: var(--score-color);
+      margin-top: 0.25rem;
+    }
+
+    .score-label {
+      font-size: 0.85rem;
+      color: #4A4458;
+      margin-top: 0.5rem;
+    }
+
+    /* Category Cards */
+    .categories-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin: 2rem 0;
+    }
+
+    .category-card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      text-align: left;
+      box-shadow: 0 2px 8px rgba(30, 26, 43, 0.06);
+    }
+
+    .category-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .category-label {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1E1A2B;
+    }
+
+    .category-score {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .category-bar {
+      height: 8px;
+      background: #E8D5E0;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .category-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.8s ease;
+    }
+
+    /* Detailed Breakdown */
+    .breakdown-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .breakdown-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .breakdown-name {
+      flex: 1;
+      font-size: 0.85rem;
+      color: #4A4458;
+    }
+
+    .breakdown-score {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #1E1A2B;
+      min-width: 45px;
+      text-align: right;
+    }
+
+    .breakdown-bar {
+      width: 100px;
+      height: 6px;
+      background: #E8D5E0;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .breakdown-bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.6s ease;
+    }
+
+    .breakdown-status {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      color: white;
+      flex-shrink: 0;
+    }
+
+    .breakdown-status.pass {
+      background: #2E7D32;
+    }
+
+    .breakdown-status.warn {
+      background: #F9A825;
+    }
+
+    .breakdown-status.fail {
+      background: #D32F2F;
+    }
+
+    /* Tech Stack Section */
+    .tech-stack-section {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      text-align: left;
+      box-shadow: 0 2px 8px rgba(30, 26, 43, 0.06);
+    }
+
+    .tech-stack-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .tech-stack-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1E1A2B;
+    }
+
+    .platform-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: linear-gradient(135deg, #1E1A2B, #3D3654);
+      color: white;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .platform-badge .icon {
+      font-size: 1rem;
+    }
+
+    .tech-categories {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tech-category {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .tech-category-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #4A4458;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      min-width: 100px;
+      padding-top: 4px;
+    }
+
+    .tech-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .tech-tag {
+      display: inline-flex;
+      align-items: center;
+      background: #FFF2F9;
+      border: 1px solid #E8D5E0;
+      color: #1E1A2B;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+
+    .tech-tag.high-confidence {
+      background: #E8F5E9;
+      border-color: #C8E6C9;
+    }
+
+    .no-tech-found {
+      color: #9A8F9E;
+      font-size: 0.85rem;
+      font-style: italic;
+    }
+
+    /* CTA Button */
+    .get-report-btn {
+      display: block;
+      width: 100%;
+      padding: 18px 32px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      background: #1E1A2B;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+      margin-top: 2rem;
+    }
+
+    .get-report-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(30, 26, 43, 0.3);
+    }
+
+    /* Try Another */
+    .try-another {
+      margin-top: 1rem;
+    }
+
+    .try-another-btn {
+      background: transparent;
+      border: 2px solid #1E1A2B;
+      color: #1E1A2B;
+      padding: 12px 24px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .try-another-btn:hover {
+      background: #1E1A2B;
+      color: white;
+    }
+
+    /* Modal Overlay */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(30, 26, 43, 0.6);
+      backdrop-filter: blur(4px);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-overlay.show {
+      display: flex;
+    }
+
+    .modal {
+      background: white;
+      border-radius: 20px;
+      padding: 40px;
+      max-width: 450px;
+      width: 100%;
+      text-align: center;
+      animation: modalIn 0.3s ease;
+      position: relative;
+    }
+
+    @keyframes modalIn {
+      from {
+        opacity: 0;
+        transform: scale(0.9) translateY(20px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 32px;
+      height: 32px;
+      border: none;
+      background: #F5F5F5;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 1.2rem;
+      color: #666;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s;
+    }
+
+    .modal-close:hover {
+      background: #E8D5E0;
+    }
+
+    .modal-icon {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #FFF2F9, #E8D5E0);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1.5rem;
+      font-size: 1.8rem;
+    }
+
+    .modal h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.75rem;
+      color: #1E1A2B;
+    }
+
+    .modal p {
+      color: #4A4458;
+      font-size: 0.95rem;
+      margin-bottom: 1.5rem;
+      line-height: 1.5;
+    }
+
+    .modal-input {
+      width: 100%;
+      padding: 16px 20px;
+      font-size: 1rem;
+      border: 2px solid #E8D5E0;
+      border-radius: 12px;
+      background: #FFF2F9;
+      color: #1E1A2B;
+      outline: none;
+      transition: border-color 0.2s;
+      margin-bottom: 1rem;
+    }
+
+    .modal-input:focus {
+      border-color: #1E1A2B;
+    }
+
+    .modal-input.error {
+      border-color: #D32F2F;
+    }
+
+    .modal-btn {
+      width: 100%;
+      padding: 16px 32px;
+      font-size: 1rem;
+      font-weight: 600;
+      background: #1E1A2B;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .modal-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(30, 26, 43, 0.3);
+    }
+
+    .modal-success {
+      display: none;
+    }
+
+    .modal-success.show {
+      display: block;
+    }
+
+    .modal-form.hidden {
+      display: none;
+    }
+
+    .success-icon {
+      width: 64px;
+      height: 64px;
+      background: #2E7D32;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1.5rem;
+      color: white;
+      font-size: 2rem;
+    }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      .input-group {
+        flex-direction: column;
+      }
+
+      .audit-btn {
+        width: 100%;
+      }
+
+      .breakdown-bar {
+        width: 60px;
+      }
+
+      .modal {
+        padding: 30px 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Input Section -->
+    <div id="input-section">
+      <h1 class="logo">Website Auditor</h1>
+      <p class="tagline">Get an instant analysis of your website's SEO health, content quality, and accessibility score</p>
+
+      <div class="input-group">
+        <input type="text" class="url-input" id="url-input" placeholder="Enter your website URL" autocomplete="url">
+        <button class="audit-btn" id="audit-btn" onclick="startAudit()">Audit Now</button>
+      </div>
+      <p class="error-message" id="error-message"></p>
+    </div>
+
+    <!-- Loading State -->
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <p class="loading-text">Analyzing your website...</p>
+    </div>
+
+    <!-- Results Section -->
+    <div class="results" id="results">
+      <div class="score-circle" id="score-circle">
+        <span class="score-number" id="score-number">0</span>
+        <span class="score-grade" id="score-grade">-</span>
+        <span class="score-label">Overall Score</span>
+      </div>
+
+      <!-- Tech Stack Section -->
+      <div class="tech-stack-section" id="tech-stack-section" style="display: none;">
+        <div class="tech-stack-header">
+          <span class="tech-stack-title">Tech Stack Detected</span>
+          <span class="platform-badge" id="platform-badge" style="display: none;">
+            <span class="icon" id="platform-icon"></span>
+            <span id="platform-name"></span>
+          </span>
+        </div>
+        <div class="tech-categories" id="tech-categories"></div>
+      </div>
+
+      <div class="categories-container" id="categories-container"></div>
+
+      <button class="get-report-btn" onclick="openModal()">
+        Get Your Full Report
+      </button>
+
+      <div class="try-another">
+        <button class="try-another-btn" onclick="resetAudit()">Audit Another Website</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Email Modal -->
+  <div class="modal-overlay" id="modal-overlay" onclick="closeModalOutside(event)">
+    <div class="modal">
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+
+      <div class="modal-form" id="modal-form">
+        <div class="modal-icon">📊</div>
+        <h2>Get Your Full Report</h2>
+        <p>We'll send you a detailed breakdown with specific recommendations and actionable steps to improve your website's performance.</p>
+
+        <input type="email" class="modal-input" id="modal-email" placeholder="Enter your email address">
+        <button class="modal-btn" onclick="captureEmail()">Send My Report</button>
+      </div>
+
+      <div class="modal-success" id="modal-success">
+        <div class="success-icon">✓</div>
+        <h2>You're All Set!</h2>
+        <p>Check your inbox shortly for your detailed website audit report with personalized recommendations.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentAuditData = null;
+
+    function getScoreColor(score) {
+      if (score >= 80) return '#2E7D32';
+      if (score >= 60) return '#F9A825';
+      if (score >= 40) return '#EF6C00';
+      return '#D32F2F';
+    }
+
+    function getStatusClass(score) {
+      if (score >= 70) return 'pass';
+      if (score >= 40) return 'warn';
+      return 'fail';
+    }
+
+    function getStatusIcon(score) {
+      if (score >= 70) return '✓';
+      if (score >= 40) return '!';
+      return '✗';
+    }
+
+    function displayTechStack(technologies) {
+      const section = document.getElementById('tech-stack-section');
+      const platformBadge = document.getElementById('platform-badge');
+      const platformIcon = document.getElementById('platform-icon');
+      const platformName = document.getElementById('platform-name');
+      const techCategories = document.getElementById('tech-categories');
+
+      if (!technologies || (!technologies.platform && Object.keys(technologies.categories || {}).length === 0)) {
+        section.style.display = 'none';
+        return;
+      }
+
+      section.style.display = 'block';
+
+      // Show platform badge if detected
+      if (technologies.platform) {
+        platformBadge.style.display = 'inline-flex';
+        platformIcon.textContent = technologies.platform.icon || '🌐';
+        platformName.textContent = technologies.platform.name;
+      } else {
+        platformBadge.style.display = 'none';
+      }
+
+      // Build tech categories
+      techCategories.innerHTML = '';
+
+      const categories = technologies.categories || {};
+      const categoryOrder = [
+        'Website Builder', 'CMS', 'E-commerce', 'JavaScript Framework',
+        'CSS Framework', 'Analytics', 'Marketing', 'Customer Support',
+        'Payments', 'Hosting', 'CDN', 'Fonts', 'Video', 'Social', 'Other Tools'
+      ];
+
+      categoryOrder.forEach(catName => {
+        const techs = categories[catName];
+        if (!techs || techs.length === 0) return;
+
+        const categoryDiv = document.createElement('div');
+        categoryDiv.className = 'tech-category';
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'tech-category-label';
+        labelSpan.textContent = catName;
+
+        const tagsDiv = document.createElement('div');
+        tagsDiv.className = 'tech-tags';
+
+        techs.forEach(tech => {
+          const tag = document.createElement('span');
+          tag.className = 'tech-tag';
+          if (tech.confidence === 'high') {
+            tag.classList.add('high-confidence');
+          }
+          tag.textContent = tech.name;
+          tagsDiv.appendChild(tag);
+        });
+
+        categoryDiv.appendChild(labelSpan);
+        categoryDiv.appendChild(tagsDiv);
+        techCategories.appendChild(categoryDiv);
+      });
+
+      if (techCategories.children.length === 0) {
+        techCategories.innerHTML = '<p class="no-tech-found">No additional technologies detected</p>';
+      }
+    }
+
+    // Friendly names for breakdown items
+    const breakdownLabels = {
+      // SEO
+      hTags: 'Heading Structure',
+      metaData: 'Meta Tags',
+      images: 'Image Optimization',
+      schema: 'Schema Markup',
+      llmsTxt: 'AI Crawler File',
+      // Content
+      actionLanguage: 'Action Language',
+      benefitLanguage: 'Benefit Focus',
+      emotionalEngagement: 'Emotional Appeal',
+      userFocus: 'User-Centric Copy',
+      // Micro-copy
+      actionCTAs: 'CTA Strength',
+      consistency: 'CTA Consistency',
+      clarity: 'CTA Clarity',
+      // Accessibility
+      altText: 'Image Alt Text',
+      formLabels: 'Form Labels',
+      semanticStructure: 'Semantic HTML',
+      linkAccessibility: 'Link Accessibility'
+    };
+
+    async function startAudit() {
+      const urlInput = document.getElementById('url-input');
+      const auditBtn = document.getElementById('audit-btn');
+      const loading = document.getElementById('loading');
+      const results = document.getElementById('results');
+      const errorMessage = document.getElementById('error-message');
+
+      const url = urlInput.value.trim();
+
+      if (!url) {
+        errorMessage.textContent = 'Please enter a website URL';
+        errorMessage.classList.add('show');
+        return;
+      }
+
+      errorMessage.classList.remove('show');
+      auditBtn.disabled = true;
+      loading.classList.add('show');
+      results.classList.remove('show');
+
+      try {
+        const response = await fetch('/api/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || 'Failed to audit website');
+        }
+
+        currentAuditData = data;
+        displayResults(data);
+
+      } catch (error) {
+        errorMessage.textContent = error.message || 'Something went wrong. Please try again.';
+        errorMessage.classList.add('show');
+      } finally {
+        auditBtn.disabled = false;
+        loading.classList.remove('show');
+      }
+    }
+
+    function displayResults(data) {
+      const results = document.getElementById('results');
+      const scoreNumber = document.getElementById('score-number');
+      const scoreGrade = document.getElementById('score-grade');
+      const scoreCircle = document.getElementById('score-circle');
+      const categoriesContainer = document.getElementById('categories-container');
+
+      const color = getScoreColor(data.aggregateScore);
+
+      scoreCircle.style.setProperty('--score', data.aggregateScore);
+      scoreCircle.style.setProperty('--score-color', color);
+
+      // Animate score
+      let currentScore = 0;
+      const increment = data.aggregateScore / 50;
+      const animateScore = setInterval(() => {
+        currentScore += increment;
+        if (currentScore >= data.aggregateScore) {
+          currentScore = data.aggregateScore;
+          clearInterval(animateScore);
+        }
+        scoreNumber.textContent = Math.round(currentScore);
+      }, 20);
+
+      scoreGrade.textContent = `Grade: ${data.grade}`;
+      scoreGrade.style.color = color;
+
+      // Display tech stack
+      displayTechStack(data.technologies);
+
+      // Build category cards with breakdowns
+      categoriesContainer.innerHTML = '';
+
+      const categoryKeys = ['seo', 'content', 'microCopy', 'accessibility'];
+      const reportKeys = {
+        seo: 'seo',
+        content: 'content',
+        microCopy: 'microCopy',
+        accessibility: 'accessibility'
+      };
+
+      categoryKeys.forEach(key => {
+        const category = data.categories[key];
+        const report = data.fullReport[reportKeys[key]];
+        const catColor = getScoreColor(category.score);
+
+        let breakdownHTML = '';
+
+        if (report && report.details) {
+          Object.entries(report.details).forEach(([detailKey, detail]) => {
+            const detailScore = Math.round((detail.score / detail.maxScore) * 100);
+            const detailColor = getScoreColor(detailScore);
+            const statusClass = getStatusClass(detailScore);
+            const statusIcon = getStatusIcon(detailScore);
+            const label = breakdownLabels[detailKey] || detailKey;
+
+            breakdownHTML += `
+              <div class="breakdown-item">
+                <span class="breakdown-status ${statusClass}">${statusIcon}</span>
+                <span class="breakdown-name">${label}</span>
+                <span class="breakdown-score">${detailScore}%</span>
+                <div class="breakdown-bar">
+                  <div class="breakdown-bar-fill" style="width: ${detailScore}%; background: ${detailColor}"></div>
+                </div>
+              </div>
+            `;
+          });
+        }
+
+        const card = document.createElement('div');
+        card.className = 'category-card';
+        card.innerHTML = `
+          <div class="category-header">
+            <span class="category-label">${category.label}</span>
+            <span class="category-score" style="color: ${catColor}">${category.score}%</span>
+          </div>
+          <div class="category-bar">
+            <div class="category-bar-fill" style="width: ${category.score}%; background: ${catColor}"></div>
+          </div>
+          <div class="breakdown-list">
+            ${breakdownHTML}
+          </div>
+        `;
+        categoriesContainer.appendChild(card);
+      });
+
+      results.classList.add('show');
+    }
+
+    function openModal() {
+      const modal = document.getElementById('modal-overlay');
+      const form = document.getElementById('modal-form');
+      const success = document.getElementById('modal-success');
+      const emailInput = document.getElementById('modal-email');
+
+      form.classList.remove('hidden');
+      success.classList.remove('show');
+      emailInput.value = '';
+      emailInput.classList.remove('error');
+      modal.classList.add('show');
+      document.body.style.overflow = 'hidden';
+
+      setTimeout(() => emailInput.focus(), 100);
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('modal-overlay');
+      modal.classList.remove('show');
+      document.body.style.overflow = '';
+    }
+
+    function closeModalOutside(event) {
+      if (event.target === event.currentTarget) {
+        closeModal();
+      }
+    }
+
+    async function captureEmail() {
+      const emailInput = document.getElementById('modal-email');
+      const form = document.getElementById('modal-form');
+      const success = document.getElementById('modal-success');
+
+      const email = emailInput.value.trim();
+
+      if (!email || !email.includes('@') || !email.includes('.')) {
+        emailInput.classList.add('error');
+        return;
+      }
+
+      emailInput.classList.remove('error');
+
+      try {
+        await fetch('/api/capture-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email,
+            url: currentAuditData?.url,
+            score: currentAuditData?.aggregateScore,
+            fullReport: currentAuditData?.fullReport
+          })
+        });
+
+        form.classList.add('hidden');
+        success.classList.add('show');
+
+        setTimeout(() => closeModal(), 3000);
+
+      } catch (error) {
+        console.error('Email capture error:', error);
+      }
+    }
+
+    function resetAudit() {
+      const results = document.getElementById('results');
+      const urlInput = document.getElementById('url-input');
+
+      results.classList.remove('show');
+      urlInput.value = '';
+      urlInput.focus();
+      currentAuditData = null;
+    }
+
+    // Keyboard support
+    document.getElementById('url-input').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') startAudit();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
+
+    document.getElementById('modal-email').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') captureEmail();
+    });
+  </script>
+</body>
+</html>
