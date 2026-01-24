@@ -3,9 +3,62 @@ const cors = require('cors');
 const axios = require('axios');
 const cheerio = require('cheerio');
 const path = require('path');
+const puppeteer = require('puppeteer');
+require('dotenv').config();
+const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Initialize Supabase client
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_ANON_KEY
+);
+
+// Helper function to save audit to database
+async function saveAuditToDatabase(auditData) {
+  try {
+    const { data, error } = await supabase
+      .from('website_audits')
+      .insert([auditData])
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error saving audit:', error.message);
+      return null;
+    }
+
+    console.log('Audit saved with ID:', data.id);
+    return data;
+  } catch (e) {
+    console.error('Database error:', e.message);
+    return null;
+  }
+}
+
+// Helper function to save lead to database
+async function saveLeadToDatabase(email, auditId, url) {
+  try {
+    const { data, error } = await supabase
+      .from('leads')
+      .insert([{ email, audit_id: auditId, url }])
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error saving lead:', error.message);
+      return null;
+    }
+
+    console.log('Lead saved with ID:', data.id);
+    return data;
+  } catch (e) {
+    console.error('Database error:', e.message);
+    return null;
+  }
+}
 
 app.use(cors());
 app.use(express.json());
@@ -73,6 +126,182 @@ function parseColor(color) {
   return colorNames[color] || null;
 }
 
+// Puppeteer-based page fetching for dynamic content detection
+async function fetchWithPuppeteer(url) {
+  let browser = null;
+  try {
+    browser = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    });
+
+    const page = await browser.newPage();
+
+    // Set a realistic user agent
+    await page.setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+
+    // Collect response headers from the main document
+    let responseHeaders = {};
+    page.on('response', response => {
+      if (response.url() === url || response.url() === url + '/') {
+        responseHeaders = response.headers();
+      }
+    });
+
+    // Navigate to the page and wait for network to be mostly idle
+    await page.goto(url, {
+      waitUntil: 'networkidle2',
+      timeout: 30000
+    });
+
+    // Wait a bit more for any delayed scripts to load (using setTimeout for compatibility)
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    // Get the fully rendered HTML
+    const html = await page.content();
+
+    await browser.close();
+
+    return { html, headers: responseHeaders };
+  } catch (error) {
+    if (browser) {
+      await browser.close();
+    }
+    throw error;
+  }
+}
+
+// GTM tool detection patterns - data-driven for maintainability
+const GTM_TOOL_PATTERNS = {
+  'Google Analytics': {
+    patterns: ['google-analytics.com', 'googletagmanager.com/gtag', '/gtag/js', 'analytics.js'],
+    regex: [/\bua-\d{4,}-\d+\b/, /\bg-[a-z0-9]{10,}\b/]
+  },
+  'ActiveCampaign': {
+    patterns: ['activehosted.com', 'trackcmp.net', 'activecampaign', 'diffuser-cdn.app-us1.com', 'vgo(']
+  },
+  'LinkedIn Insight': {
+    patterns: ['snap.licdn.com', 'linkedin.com/insight', '_linkedin_partner_id', 'lintrk']
+  },
+  'Facebook Pixel': {
+    patterns: ['connect.facebook.net', 'facebook.com/tr', 'fbevents.js', 'fbq(']
+  },
+  'Hotjar': {
+    patterns: ['hotjar.com', 'static.hotjar.com', '_hjsettings']
+  },
+  'Microsoft Clarity': {
+    patterns: ['clarity.ms']
+  },
+  'HubSpot': {
+    patterns: ['js.hs-scripts.com', 'hubspot.com', 'hs-analytics']
+  },
+  'Intercom': {
+    patterns: ['widget.intercom.io', 'intercom.com']
+  },
+  'Drift': {
+    patterns: ['drift.com', 'js.driftt.com']
+  },
+  'Mixpanel': {
+    patterns: ['mixpanel.com', 'cdn.mxpnl.com']
+  },
+  'Segment': {
+    patterns: ['segment.com', 'cdn.segment.com']
+  },
+  'Amplitude': {
+    patterns: ['amplitude.com', 'cdn.amplitude.com']
+  },
+  'Heap': {
+    patterns: ['heap.io', 'heapanalytics.com']
+  },
+  'Crisp': {
+    patterns: ['crisp.chat', 'client.crisp.chat']
+  },
+  'Zendesk': {
+    patterns: ['zendesk.com', 'zdassets.com']
+  },
+  'Klaviyo': {
+    patterns: ['klaviyo.com', 'static.klaviyo.com']
+  },
+  'Mailchimp': {
+    patterns: ['mailchimp.com', 'chimpstatic.com']
+  },
+  'ConvertKit': {
+    patterns: ['convertkit.com', 'convertkit-mail']
+  },
+  'Stripe': {
+    patterns: ['js.stripe.com']
+  },
+  'Pinterest': {
+    patterns: ['pintrk', 's.pinimg.com']
+  },
+  'TikTok Pixel': {
+    patterns: ['analytics.tiktok.com']
+  },
+  'Twitter/X Pixel': {
+    patterns: ['static.ads-twitter.com', 'platform.twitter.com']
+  },
+  'Snapchat Pixel': {
+    patterns: ['sc-static.net', 'snaptr']
+  },
+  'PostHog': {
+    patterns: ['posthog.com', 'app.posthog.com']
+  },
+  'FullStory': {
+    patterns: ['fullstory.com', 'fs.js']
+  },
+  'Lucky Orange': {
+    patterns: ['luckyorange.com']
+  },
+  'Crazy Egg': {
+    patterns: ['crazyegg.com']
+  },
+  'Optimizely': {
+    patterns: ['optimizely.com', 'cdn.optimizely.com']
+  },
+  'VWO': {
+    patterns: ['visualwebsiteoptimizer.com', 'vwo.com']
+  },
+  'Google Ads': {
+    patterns: ['googleadservices.com', 'google_conversion']
+  },
+  'Bing Ads': {
+    patterns: ['bat.bing.com', 'uetq']
+  },
+  'Marketo': {
+    patterns: ['marketo.com', 'munchkin', 'mktoforms']
+  },
+  '6sense': {
+    patterns: ['6sense.com', 'j.6sc.co']
+  },
+  'Statsig': {
+    patterns: ['statsig.com', 'statsigapi']
+  },
+  'Sprig': {
+    patterns: ['sprig.com', 'userleap']
+  },
+  'Datadog': {
+    patterns: ['datadoghq.com', 'dd_rum']
+  },
+  'Quora Pixel': {
+    patterns: ['quora.com', 'qp(']
+  },
+  'Reddit Ads': {
+    patterns: ['reddit.com/pixel', 'rdt(']
+  },
+  'DoubleClick Floodlight': {
+    patterns: ['fls.doubleclick.net', 'floodlight']
+  },
+  'Intellimize': {
+    patterns: ['intellimize.co']
+  },
+  'PartnerStack': {
+    patterns: ['partnerstack', 'prsft.co']
+  },
+  'Transcend': {
+    patterns: ['transcend.io']
+  }
+};
+
 // GTM Container Parser - Detects tools loaded dynamically via Google Tag Manager
 async function parseGTMContainer(html, scriptContents) {
   const gtmTools = [];
@@ -105,202 +334,14 @@ async function parseGTMContainer(html, scriptContents) {
 
       const containerCode = response.data.toLowerCase();
 
-      // Google Analytics / GA4 - use specific patterns, not generic 'ua-' or 'g-'
-      if (containerCode.includes('google-analytics.com') ||
-          containerCode.includes('googletagmanager.com/gtag') ||
-          containerCode.includes('www.googletagmanager.com/gtag') ||
-          containerCode.includes('/gtag/js') ||
-          containerCode.includes('analytics.js') ||
-          /\bua-\d{4,}-\d+\b/.test(containerCode) ||  // UA-XXXXX-X format
-          /\bg-[a-z0-9]{10,}\b/.test(containerCode)) {  // G-XXXXXXXXXX format
-        gtmTools.push({ name: 'Google Analytics', confidence: 'high', source: 'GTM' });
-      }
+      // Check each tool's patterns against the container code
+      for (const [toolName, config] of Object.entries(GTM_TOOL_PATTERNS)) {
+        const hasPattern = config.patterns?.some(p => containerCode.includes(p));
+        const hasRegex = config.regex?.some(r => r.test(containerCode));
 
-      // ActiveCampaign
-      if (containerCode.includes('activehosted.com') ||
-          containerCode.includes('trackcmp.net') ||
-          containerCode.includes('activecampaign') ||
-          containerCode.includes('diffuser-cdn.app-us1.com') ||
-          containerCode.includes('diffuser.js') ||
-          containerCode.includes('vgo(')) {
-        gtmTools.push({ name: 'ActiveCampaign', confidence: 'high', source: 'GTM' });
-      }
-
-      // LinkedIn Insight Tag
-      if (containerCode.includes('snap.licdn.com') ||
-          containerCode.includes('linkedin.com/insight') ||
-          containerCode.includes('_linkedin_partner_id') ||
-          containerCode.includes('lintrk')) {
-        gtmTools.push({ name: 'LinkedIn Insight', confidence: 'high', source: 'GTM' });
-      }
-
-      // Facebook Pixel
-      if (containerCode.includes('connect.facebook.net') ||
-          containerCode.includes('facebook.com/tr') ||
-          containerCode.includes('fbevents.js') ||
-          containerCode.includes('fbq(')) {
-        gtmTools.push({ name: 'Facebook Pixel', confidence: 'high', source: 'GTM' });
-      }
-
-      // Hotjar
-      if (containerCode.includes('hotjar.com') ||
-          containerCode.includes('static.hotjar.com') ||
-          containerCode.includes('_hjsettings')) {
-        gtmTools.push({ name: 'Hotjar', confidence: 'high', source: 'GTM' });
-      }
-
-      // Microsoft Clarity
-      if (containerCode.includes('clarity.ms')) {
-        gtmTools.push({ name: 'Microsoft Clarity', confidence: 'high', source: 'GTM' });
-      }
-
-      // HubSpot
-      if (containerCode.includes('js.hs-scripts.com') ||
-          containerCode.includes('hubspot.com') ||
-          containerCode.includes('hs-analytics')) {
-        gtmTools.push({ name: 'HubSpot', confidence: 'high', source: 'GTM' });
-      }
-
-      // Intercom
-      if (containerCode.includes('widget.intercom.io') ||
-          containerCode.includes('intercom.com')) {
-        gtmTools.push({ name: 'Intercom', confidence: 'high', source: 'GTM' });
-      }
-
-      // Drift
-      if (containerCode.includes('drift.com') ||
-          containerCode.includes('js.driftt.com')) {
-        gtmTools.push({ name: 'Drift', confidence: 'high', source: 'GTM' });
-      }
-
-      // Mixpanel
-      if (containerCode.includes('mixpanel.com') ||
-          containerCode.includes('cdn.mxpnl.com')) {
-        gtmTools.push({ name: 'Mixpanel', confidence: 'high', source: 'GTM' });
-      }
-
-      // Segment
-      if (containerCode.includes('segment.com') ||
-          containerCode.includes('cdn.segment.com')) {
-        gtmTools.push({ name: 'Segment', confidence: 'high', source: 'GTM' });
-      }
-
-      // Amplitude
-      if (containerCode.includes('amplitude.com') ||
-          containerCode.includes('cdn.amplitude.com')) {
-        gtmTools.push({ name: 'Amplitude', confidence: 'high', source: 'GTM' });
-      }
-
-      // Heap
-      if (containerCode.includes('heap.io') ||
-          containerCode.includes('heapanalytics.com')) {
-        gtmTools.push({ name: 'Heap', confidence: 'high', source: 'GTM' });
-      }
-
-      // Crisp
-      if (containerCode.includes('crisp.chat') ||
-          containerCode.includes('client.crisp.chat')) {
-        gtmTools.push({ name: 'Crisp', confidence: 'high', source: 'GTM' });
-      }
-
-      // Zendesk
-      if (containerCode.includes('zendesk.com') ||
-          containerCode.includes('zdassets.com')) {
-        gtmTools.push({ name: 'Zendesk', confidence: 'high', source: 'GTM' });
-      }
-
-      // Klaviyo
-      if (containerCode.includes('klaviyo.com') ||
-          containerCode.includes('static.klaviyo.com')) {
-        gtmTools.push({ name: 'Klaviyo', confidence: 'high', source: 'GTM' });
-      }
-
-      // Mailchimp
-      if (containerCode.includes('mailchimp.com') ||
-          containerCode.includes('chimpstatic.com')) {
-        gtmTools.push({ name: 'Mailchimp', confidence: 'high', source: 'GTM' });
-      }
-
-      // ConvertKit
-      if (containerCode.includes('convertkit.com') ||
-          containerCode.includes('convertkit-mail')) {
-        gtmTools.push({ name: 'ConvertKit', confidence: 'high', source: 'GTM' });
-      }
-
-      // Stripe
-      if (containerCode.includes('js.stripe.com')) {
-        gtmTools.push({ name: 'Stripe', confidence: 'high', source: 'GTM' });
-      }
-
-      // Pinterest Tag
-      if (containerCode.includes('pintrk') ||
-          containerCode.includes('s.pinimg.com')) {
-        gtmTools.push({ name: 'Pinterest', confidence: 'high', source: 'GTM' });
-      }
-
-      // TikTok Pixel
-      if (containerCode.includes('tiktok.com') ||
-          containerCode.includes('analytics.tiktok.com')) {
-        gtmTools.push({ name: 'TikTok Pixel', confidence: 'high', source: 'GTM' });
-      }
-
-      // Twitter/X Pixel
-      if (containerCode.includes('static.ads-twitter.com') ||
-          containerCode.includes('platform.twitter.com')) {
-        gtmTools.push({ name: 'Twitter/X Pixel', confidence: 'high', source: 'GTM' });
-      }
-
-      // Snapchat Pixel
-      if (containerCode.includes('sc-static.net') ||
-          containerCode.includes('snaptr')) {
-        gtmTools.push({ name: 'Snapchat Pixel', confidence: 'high', source: 'GTM' });
-      }
-
-      // PostHog
-      if (containerCode.includes('posthog.com') ||
-          containerCode.includes('app.posthog.com')) {
-        gtmTools.push({ name: 'PostHog', confidence: 'high', source: 'GTM' });
-      }
-
-      // FullStory
-      if (containerCode.includes('fullstory.com') ||
-          containerCode.includes('fs.js')) {
-        gtmTools.push({ name: 'FullStory', confidence: 'high', source: 'GTM' });
-      }
-
-      // Lucky Orange
-      if (containerCode.includes('luckyorange.com')) {
-        gtmTools.push({ name: 'Lucky Orange', confidence: 'high', source: 'GTM' });
-      }
-
-      // Crazy Egg
-      if (containerCode.includes('crazyegg.com')) {
-        gtmTools.push({ name: 'Crazy Egg', confidence: 'high', source: 'GTM' });
-      }
-
-      // Optimizely
-      if (containerCode.includes('optimizely.com') ||
-          containerCode.includes('cdn.optimizely.com')) {
-        gtmTools.push({ name: 'Optimizely', confidence: 'high', source: 'GTM' });
-      }
-
-      // VWO
-      if (containerCode.includes('visualwebsiteoptimizer.com') ||
-          containerCode.includes('vwo.com')) {
-        gtmTools.push({ name: 'VWO', confidence: 'high', source: 'GTM' });
-      }
-
-      // Google Ads
-      if (containerCode.includes('googleadservices.com') ||
-          containerCode.includes('google_conversion') ||
-          containerCode.includes('aw-')) {
-        gtmTools.push({ name: 'Google Ads', confidence: 'high', source: 'GTM' });
-      }
-
-      // Bing Ads
-      if (containerCode.includes('bat.bing.com') ||
-          containerCode.includes('uetq')) {
-        gtmTools.push({ name: 'Bing Ads', confidence: 'high', source: 'GTM' });
+        if (hasPattern || hasRegex) {
+          gtmTools.push({ name: toolName, confidence: 'high', source: 'GTM' });
+        }
       }
 
     } catch (e) {
@@ -556,7 +597,9 @@ async function detectTechnologies($, html, headers) {
   }
 
   // Google Tag Manager
-  if (scriptSources.includes('googletagmanager.com/gtm') || scriptContents.includes('gtm.js')) {
+  if (scriptSources.includes('googletagmanager.com/gtm') || scriptSources.includes('googletagmanager.com/gtag') ||
+      scriptContents.includes('gtm.js') || scriptContents.includes('gtm.start') ||
+      /GTM-[A-Z0-9]+/i.test(htmlLower) || /GTM-[A-Z0-9]+/i.test(scriptContents)) {
     detected.categories['Analytics'].push({ name: 'Google Tag Manager', confidence: 'high' });
   }
 
@@ -910,8 +953,154 @@ async function detectTechnologies($, html, headers) {
   if (scriptSources.includes('onetrust') || htmlLower.includes('onetrust')) {
     detected.categories['Other Tools'].push({ name: 'OneTrust', confidence: 'high' });
   }
+  if (scriptSources.includes('transcend') || htmlLower.includes('transcend.io')) {
+    detected.categories['Other Tools'].push({ name: 'Transcend', confidence: 'high' });
+  }
   if (htmlLower.includes('cookie') && (htmlLower.includes('consent') || htmlLower.includes('banner'))) {
     detected.categories['Other Tools'].push({ name: 'Cookie Consent', confidence: 'low' });
+  }
+
+  // ============ ADDITIONAL ANALYTICS & MARKETING ============
+
+  // Marketo
+  if (scriptSources.includes('marketo.com') || scriptSources.includes('munchkin') ||
+      scriptSources.includes('mktoforms') || htmlLower.includes('mktoform')) {
+    detected.categories['Marketing'].push({ name: 'Marketo', confidence: 'high' });
+  }
+
+  // 6sense
+  if (scriptSources.includes('6sense.com') || scriptSources.includes('j.6sc.co') ||
+      scriptContents.includes('6sense')) {
+    detected.categories['Marketing'].push({ name: '6sense', confidence: 'high' });
+  }
+
+  // Statsig
+  if (scriptSources.includes('statsig') || scriptContents.includes('statsig')) {
+    detected.categories['Analytics'].push({ name: 'Statsig', confidence: 'high' });
+  }
+
+  // Sprig (formerly UserLeap)
+  if (scriptSources.includes('sprig.com') || scriptSources.includes('userleap') ||
+      scriptContents.includes('sprig')) {
+    detected.categories['Analytics'].push({ name: 'Sprig', confidence: 'high' });
+  }
+
+  // Datadog RUM
+  if (scriptSources.includes('datadoghq.com') || scriptSources.includes('datadog') ||
+      scriptContents.includes('DD_RUM')) {
+    detected.categories['Analytics'].push({ name: 'Datadog', confidence: 'high' });
+  }
+
+  // Quora Pixel
+  if (scriptSources.includes('quora.com') || scriptContents.includes('qp(')) {
+    detected.categories['Social'].push({ name: 'Quora Pixel', confidence: 'high' });
+  }
+
+  // Reddit Ads
+  if (scriptSources.includes('reddit.com') || scriptSources.includes('redditmedia.com') ||
+      scriptContents.includes('rdt(')) {
+    detected.categories['Marketing'].push({ name: 'Reddit Ads', confidence: 'high' });
+  }
+
+  // Microsoft Advertising (Bing UET)
+  if (scriptSources.includes('bat.bing.com') || scriptContents.includes('uetq')) {
+    detected.categories['Marketing'].push({ name: 'Microsoft Advertising', confidence: 'high' });
+  }
+
+  // DoubleClick Floodlight
+  if (scriptSources.includes('doubleclick.net') || scriptSources.includes('fls.doubleclick') ||
+      scriptContents.includes('floodlight')) {
+    detected.categories['Marketing'].push({ name: 'DoubleClick Floodlight', confidence: 'high' });
+  }
+
+  // Intellimize (personalization/A/B testing)
+  if (scriptSources.includes('intellimize.co') || scriptContents.includes('intellimize')) {
+    detected.categories['Analytics'].push({ name: 'Intellimize', confidence: 'high' });
+  }
+
+  // PartnerStack (affiliate)
+  if (scriptSources.includes('partnerstack') || scriptSources.includes('prsft.co') ||
+      htmlLower.includes('partnerstack')) {
+    detected.categories['Marketing'].push({ name: 'PartnerStack', confidence: 'high' });
+  }
+
+  // PerimeterX (bot protection)
+  if (scriptSources.includes('perimeterx') || scriptSources.includes('px-cdn') ||
+      scriptContents.includes('_pxhd')) {
+    detected.categories['Other Tools'].push({ name: 'PerimeterX', confidence: 'high' });
+  }
+
+  // ============ ADDITIONAL JS LIBRARIES ============
+
+  // Lodash
+  if (scriptSources.includes('lodash') || scriptContents.includes('lodash')) {
+    detected.categories['JavaScript Framework'].push({ name: 'Lodash', confidence: 'high' });
+  }
+
+  // Swiper
+  if (scriptSources.includes('swiper') || htmlLower.includes('swiper-container') ||
+      htmlLower.includes('swiper-wrapper')) {
+    detected.categories['JavaScript Framework'].push({ name: 'Swiper', confidence: 'high' });
+  }
+
+  // Tippy.js
+  if (scriptSources.includes('tippy') || scriptSources.includes('popper')) {
+    detected.categories['JavaScript Framework'].push({ name: 'Tippy.js', confidence: 'high' });
+  }
+
+  // Three.js
+  if (scriptSources.includes('three.js') || scriptSources.includes('three.min') ||
+      scriptContents.includes('THREE.')) {
+    detected.categories['JavaScript Framework'].push({ name: 'Three.js', confidence: 'high' });
+  }
+
+  // Emotion (CSS-in-JS)
+  if (scriptSources.includes('emotion') || htmlLower.includes('data-emotion') ||
+      scriptContents.includes('@emotion')) {
+    detected.categories['CSS Framework'].push({ name: 'Emotion', confidence: 'high' });
+  }
+
+  // core-js
+  if (scriptSources.includes('core-js') || scriptContents.includes('core-js')) {
+    detected.categories['JavaScript Framework'].push({ name: 'core-js', confidence: 'high' });
+  }
+
+  // LottieFiles
+  if (scriptSources.includes('lottie') || htmlLower.includes('lottie-player') ||
+      scriptContents.includes('lottie')) {
+    detected.categories['JavaScript Framework'].push({ name: 'LottieFiles', confidence: 'high' });
+  }
+
+  // ============ ADDITIONAL CDNS ============
+
+  // jsDelivr
+  if (linkHrefs.includes('cdn.jsdelivr.net') || scriptSources.includes('cdn.jsdelivr.net')) {
+    detected.categories['CDN'].push({ name: 'jsDelivr', confidence: 'high' });
+  }
+
+  // unpkg
+  if (linkHrefs.includes('unpkg.com') || scriptSources.includes('unpkg.com')) {
+    detected.categories['CDN'].push({ name: 'unpkg', confidence: 'high' });
+  }
+
+  // Google Hosted Libraries
+  if (scriptSources.includes('ajax.googleapis.com')) {
+    detected.categories['CDN'].push({ name: 'Google Hosted Libraries', confidence: 'high' });
+  }
+
+  // ============ AUTH ============
+
+  // Google Sign-in
+  if (scriptSources.includes('accounts.google.com') || scriptSources.includes('gsi/client') ||
+      htmlLower.includes('g_id_onload') || htmlLower.includes('google-signin')) {
+    detected.categories['Other Tools'].push({ name: 'Google Sign-in', confidence: 'high' });
+  }
+
+  // ============ WEBFLOW SPECIFIC ============
+
+  // Jetboost
+  if (scriptSources.includes('jetboost') || htmlLower.includes('jetboost')) {
+    detected.categories['Other Tools'].push({ name: 'Jetboost', confidence: 'high' });
   }
 
   // ============ GTM CONTAINER PARSING ============
@@ -960,7 +1149,18 @@ async function detectTechnologies($, html, headers) {
         'Optimizely': 'Analytics',
         'VWO': 'Analytics',
         'Google Ads': 'Marketing',
-        'Bing Ads': 'Marketing'
+        'Bing Ads': 'Marketing',
+        'Marketo': 'Marketing',
+        '6sense': 'Marketing',
+        'Statsig': 'Analytics',
+        'Sprig': 'Analytics',
+        'Datadog': 'Analytics',
+        'Quora Pixel': 'Social',
+        'Reddit Ads': 'Marketing',
+        'DoubleClick Floodlight': 'Marketing',
+        'Intellimize': 'Analytics',
+        'PartnerStack': 'Marketing',
+        'Transcend': 'Other Tools'
       };
 
       // Add GTM-detected tools to their categories (avoiding duplicates)
@@ -1578,18 +1778,13 @@ app.post('/api/audit', async (req, res) => {
     const normalizedUrl = normalizeUrl(url);
     const baseUrl = new URL(normalizedUrl);
 
-    // Fetch the main page
-    const response = await axios.get(normalizedUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; WebsiteAuditor/1.0)',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-      },
-      timeout: 15000
-    });
+    console.log(`Starting audit for ${normalizedUrl} (using Puppeteer for dynamic content)`);
 
-    const html = response.data;
-    const headers = response.headers;
+    // Fetch the main page using Puppeteer to capture dynamically loaded scripts
+    const { html, headers } = await fetchWithPuppeteer(normalizedUrl);
     const $ = cheerio.load(html);
+
+    console.log(`Page fetched successfully, analyzing...`);
 
     // Detect technologies (now async to support GTM container parsing)
     const technologies = await detectTechnologies($, html, headers);
@@ -1626,8 +1821,108 @@ app.post('/api/audit', async (req, res) => {
     else if (aggregateScore >= 50) grade = 'D';
     else grade = 'F';
 
+    // Prepare audit data for database
+    // Build a flat set of all detected tool names for efficient lookup
+    const allDetectedTools = new Set();
+    Object.values(technologies.categories).forEach(cat => {
+      cat.forEach(t => allDetectedTools.add(t.name));
+    });
+
+    // Helper to check if a tool was detected
+    const hasTools = (toolNames) => toolNames.filter(tool => allDetectedTools.has(tool));
+
+    // Helper to get tool names from a specific category
+    const getToolNames = (categoryName) => {
+      const cat = technologies.categories[categoryName];
+      return cat ? cat.map(t => t.name) : [];
+    };
+
+    // Get platform name as string (not object)
+    const platformName = technologies.platform?.name || null;
+
+    // Helper to get first tool from a list (for single-value columns)
+    const getFirstTool = (toolNames) => hasTools(toolNames)[0] || null;
+    const getFirstFromCategory = (categoryName) => getToolNames(categoryName)[0] || null;
+
+    // Map detected tools to CRM-friendly categories
+    // SINGLE STRING columns: website_builder, cms, ecommerce, live_chat, ab_testing, scheduling, cdn, consent
+    // ARRAY columns: crm, email_marketing, analytics, session_recording, advertising, social_pixels, payments, forms, video, security
+    const toolCategories = {
+      // Single strings - one primary tool
+      website_builder: platformName,                                                    // TEXT - your key sales trigger
+      cms: getFirstFromCategory('CMS'),                                                 // TEXT - one CMS per site
+      ecommerce: getFirstFromCategory('E-commerce') ||
+                 (['Shopify', 'BigCommerce', 'Magento'].includes(platformName) ? platformName : null),  // TEXT
+      live_chat: getFirstFromCategory('Customer Support'),                              // TEXT - one chat widget
+      ab_testing: getFirstTool(['Optimizely', 'VWO', 'Google Optimize', 'AB Tasty']),   // TEXT - one A/B platform
+      scheduling: getFirstTool(['Calendly', 'Acuity', 'Cal.com', 'HubSpot Meetings']),  // TEXT - one scheduling tool
+      cdn: getFirstFromCategory('CDN'),                                                 // TEXT - one primary CDN
+      consent: getFirstTool(['Cookiebot', 'OneTrust', 'Cookie Consent']),               // TEXT - one consent tool
+
+      // Arrays - multiple tools common
+      crm: hasTools(['HubSpot', 'Salesforce', 'Pipedrive', 'ActiveCampaign']),
+      email_marketing: hasTools(['Mailchimp', 'Klaviyo', 'ConvertKit', 'ActiveCampaign', 'Drip', 'Campaign Monitor']),
+      analytics: hasTools(['Google Analytics', 'Google Tag Manager', 'Mixpanel', 'Segment', 'Amplitude', 'Heap', 'PostHog', 'Plausible', 'Fathom']),
+      session_recording: hasTools(['Hotjar', 'Microsoft Clarity', 'FullStory', 'Lucky Orange', 'Crazy Egg', 'Mouseflow']),
+      advertising: hasTools(['Google Ads', 'Bing Ads']),
+      social_pixels: hasTools(['Facebook Pixel', 'LinkedIn Insight', 'Twitter/X', 'Twitter/X Pixel', 'TikTok Pixel', 'Pinterest', 'Snapchat Pixel']),
+      payments: getToolNames('Payments'),
+      forms: hasTools(['Typeform', 'JotForm', 'Tally', 'Airtable']),
+      video: getToolNames('Video'),
+      security: hasTools(['reCAPTCHA', 'hCaptcha', 'Sentry'])
+    };
+
+    const auditDbData = {
+      url: normalizedUrl,
+      domain: baseUrl.hostname,
+      seo_score: Math.round((seoResults.score / seoResults.maxScore) * 100),
+      content_score: Math.round((contentResults.score / contentResults.maxScore) * 100),
+      technical_score: Math.round((microCopyResults.score / microCopyResults.maxScore) * 100),
+      accessibility_score: Math.round((accessibilityResults.score / accessibilityResults.maxScore) * 100),
+      overall_score: aggregateScore,
+      platform: platformName,
+      technologies: technologies.categories,
+      title: seoResults.details.metaData?.data?.title || null,
+      meta_description: seoResults.details.metaData?.data?.metaDescription || null,
+      has_h1: (seoResults.details.hTags?.data?.h1 || 0) > 0,
+      image_count: seoResults.details.images?.data?.total || 0,
+      images_without_alt: seoResults.details.images?.data?.withoutAlt || 0,
+      has_ssl: normalizedUrl.startsWith('https'),
+      has_viewport: !!$('meta[name="viewport"]').attr('content'),
+      has_favicon: !!($('link[rel="icon"]').attr('href') || $('link[rel="shortcut icon"]').attr('href')),
+      full_audit: {
+        seo: seoResults,
+        content: contentResults,
+        microCopy: microCopyResults,
+        accessibility: accessibilityResults
+      },
+      // Category-based tool columns for CRM integration
+      tool_website_builder: toolCategories.website_builder,
+      tool_cms: toolCategories.cms,
+      tool_ecommerce: toolCategories.ecommerce,
+      tool_crm: toolCategories.crm,
+      tool_email_marketing: toolCategories.email_marketing,
+      tool_live_chat: toolCategories.live_chat,
+      tool_analytics: toolCategories.analytics,
+      tool_session_recording: toolCategories.session_recording,
+      tool_ab_testing: toolCategories.ab_testing,
+      tool_advertising: toolCategories.advertising,
+      tool_social_pixels: toolCategories.social_pixels,
+      tool_payments: toolCategories.payments,
+      tool_scheduling: toolCategories.scheduling,
+      tool_forms: toolCategories.forms,
+      tool_video: toolCategories.video,
+      tool_security: toolCategories.security,
+      tool_cdn: toolCategories.cdn,
+      tool_consent: toolCategories.consent
+    };
+
+    // Save to database (async, don't wait for it)
+    const savedAudit = await saveAuditToDatabase(auditDbData);
+
     res.json({
       url: normalizedUrl,
+      auditId: savedAudit?.id || null,
       aggregateScore,
       grade,
       technologies,
@@ -1659,26 +1954,51 @@ app.post('/api/audit', async (req, res) => {
 
   } catch (error) {
     console.error('Audit error:', error.message);
-    res.status(500).json({
-      error: 'Failed to audit website',
+
+    // Provide more specific error messages based on error type
+    let statusCode = 500;
+    let errorMessage = 'Failed to audit website';
+
+    if (error.code === 'ENOTFOUND' || error.code === 'EAI_AGAIN') {
+      statusCode = 400;
+      errorMessage = 'Website not found - please check the URL';
+    } else if (error.code === 'ECONNREFUSED') {
+      statusCode = 400;
+      errorMessage = 'Unable to connect to website - server may be down';
+    } else if (error.code === 'ETIMEDOUT' || error.message?.includes('timeout')) {
+      statusCode = 408;
+      errorMessage = 'Request timed out - website took too long to respond';
+    } else if (error.response?.status === 403) {
+      statusCode = 403;
+      errorMessage = 'Access denied - website blocked our request';
+    } else if (error.response?.status === 404) {
+      statusCode = 404;
+      errorMessage = 'Page not found - please check the URL';
+    }
+
+    res.status(statusCode).json({
+      error: errorMessage,
       message: error.message
     });
   }
 });
 
-// Email capture endpoint (placeholder - integrate with your email service)
-app.post('/api/capture-email', (req, res) => {
-  const { email, url, score } = req.body;
+// Email capture endpoint - saves lead to database
+app.post('/api/capture-email', async (req, res) => {
+  const { email, url, auditId } = req.body;
 
   if (!email || !email.includes('@')) {
     return res.status(400).json({ error: 'Valid email is required' });
   }
 
-  // TODO: Integrate with your email service (Mailchimp, ConvertKit, etc.)
-  console.log(`Lead captured: ${email} for ${url} (Score: ${score})`);
+  // Save lead to database
+  const savedLead = await saveLeadToDatabase(email, auditId || null, url || '');
+
+  console.log(`Lead captured: ${email} for ${url} (Audit ID: ${auditId})`);
 
   res.json({
     success: true,
+    leadId: savedLead?.id || null,
     message: 'Thank you! Your full report will be sent shortly.'
   });
 });
